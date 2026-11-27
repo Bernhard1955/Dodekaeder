@@ -3,9 +3,7 @@
 # Import modules 
 import json
 import copy
-from tkinter import *
 import tkinter.filedialog
-import optparse
 import math as M
 import random
 import numpy as np
@@ -70,8 +68,6 @@ class Eventhandling():
 
    def INIT_TOUCH(self):
       self.device = touch.get_device(0)
-      test = True
-      self.nf = 0
       self.delta = 7
       sx = self.size_x
       sy = self.size_y
@@ -84,18 +80,10 @@ class Eventhandling():
       b9 = [[10*dx,sy-2*dy+1],[15*dx,sy-1]]
       b7 = [[sx-22*dx,sy-2*dy+1],[sx-17*dx,sy-1]]
       b8 = [[sx-17*dx,sy-2*dy+1],[sx-12*dx,sy-1]]
-      self.B = [b3,b4,b5,b6,b7,b8,b9]
-      t3 = 'CTRL-C'
-      t4 = 'CTRL-V'
-      t5 = 'Store'
-      t6 = 'Open'
-      t7 = 'CTRL-Z'
-      t8 = 'Reset'
-      t9 = 'Random'
-      self.Text = [t3,t4,t5,t6,t7,t8,t9]
-      self.Buttons={}
-      for i in range(len(self.B)):
-         self.Buttons[self.Text[i]] = self.B[i] 
+      self.Buttons = {
+         'CTRL-C': b3, 'CTRL-V': b4, 'Store': b5, 'Open': b6,
+         'CTRL-Z': b7, 'Reset': b8, 'Random': b9,
+      }
 
    def RESIZE(self):
       self.size_x = self.screen.get_width()
@@ -129,223 +117,164 @@ class Eventhandling():
             self.MOUSE_CONTROL(event)
       return   
 
-   def TOUCH_CONTROL(self,event):
-      try: 
-         nf = pygame._sdl2.touch.get_num_fingers(self.device)
-      except:
-         nf = 0
-      if event.type == FINGERMOTION:
-         if nf == 2:
-            try:
-               #finger = touch.get_finger(device,0)
-               ed = event.dict
-               mouse = [ed['x']*self.size_x, ed['y']*self.size_y]
-               mouse_move = [ed['dx']*self.size_x, ed['dy']*self.size_y]
-               self.ROT(mouse, mouse_move)
-               self.PLOT()
-            except:
-               pass
-         elif nf == 1 and self.side >=0 :
-            finger = touch.get_finger(self.device,0)
-            mouse = [finger['x']*self.size_x, finger['y']*self.size_y]
-            self.sign = 1
-            v0 = [self.mouse[0]-self.center[0], self.mouse[1]-self.center[1]]
-            v1 = [mouse[0]-self.center[0], mouse[1]-self.center[1]]
-            cross = v0[0]*v1[1] - v0[1]*v1[0]
-            if cross < 0 : self.sign = -1
-            PRINT('cross=', cross, self.sign, v0, v1)
+   def TOUCH_CONTROL(self, event):
+      if event.type not in (FINGERMOTION, FINGERUP, FINGERDOWN):
+         return
+
+      try:
+         finger_count = touch.get_num_fingers(self.device)
+      except pygame.error:
+         finger_count = 0
+
       if event.type == FINGERUP:
-         PRINT('nf= ', nf)
-         if self.side > -1 and nf == 0 and self.sign != 0:
-            step = [self.side,self.sign]
-            self.ROTADE_SIDE(step)
-            if len(self.steps)>0 and self.steps[-1][0] == step[0] and self.steps[-1][1] == -step[1]:
-               self.steps.pop()
-            else:
-               self.steps.append(step)
-            self.side = -1
-            self.sign = 0# reset side
+         if finger_count == 0:
+            self._finish_face_drag()
+         return
+
+      if event.type == FINGERMOTION:
+         if finger_count == 2:
+            mouse = self._touch_position(event.dict)
+            movement = [event.dx * self.size_x, event.dy * self.size_y]
+            self.ROT(mouse, movement)
             self.PLOT()
+         elif finger_count == 1 and self.side >= 0:
+            finger = touch.get_finger(self.device, 0)
+            if finger is not None:
+               self._update_face_drag(self._touch_position(finger))
+         return
 
-      if event.type == FINGERDOWN:
-         if nf > 0:
-            finger = touch.get_finger(self.device,0)
-            PRINT ('finger', finger)
-            mouse = [finger['x']*self.size_x, finger['y']*self.size_y]
-         if nf == 1:
-            side = -1
-            button_pressed = [False,True,False]
-            side, center = self.GET_SIDE(mouse,button_pressed)
-            if side > -1 : 
-               PRINT ('side, center', side, center)
-               center2d = self.PLG2D([center])
-               PRINT('center=', center, center2d[0], mouse)
-               self.side = side
-               self.center = center2d[0] 
-               self.mouse = [int(mouse[0]), int(mouse[1])]
-            else:
-               cmd = self.GET_CMD(mouse)
-               if cmd == '' : self.CONTROL(mouse,[True,False,False])
-               if nf == 1:
-                  if cmd == 'Store': self.CTRL_S()
-                  if cmd == 'Open': self.CTRL_O()
-                  if cmd == 'CTRL-Z': self.CTRL_Z()
-                  if cmd == 'Reset': self.CTRL_X()
-                  if cmd == 'Random': self.RANDOM('1')
-               
-         elif nf == 2 :
-            self.side = -1
-            finger2 = touch.get_finger(self.device,1)
-            mouse2 = [finger2['x']*self.size_x, finger2['y']*self.size_y]
-            cmd = self.GET_CMD(mouse2)
-            side = -1
-            if cmd == 'CTRL-C':#ctrl_c
-               self.CTRL_C(mouse)
-            elif cmd == 'CTRL-V':#ctrl_c
-               self.CTRL_V(mouse)
+      if finger_count not in (1, 2):
+         return
+      first_finger = touch.get_finger(self.device, 0)
+      if first_finger is None:
+         return
+      mouse = self._touch_position(first_finger)
 
-            if side < 0:
-               cmd = self.GET_CMD(mouse)
-               if cmd == 'CTRL-C':#ctrl_c
-                  self.CTRL_C(mouse2)
-               elif cmd == 'CTRL-V':#ctrl_c
-                  self.CTRL_V(mouse2)
+      if finger_count == 1:
+         if self._start_face_drag(mouse):
+            return
+         cmd = self.GET_CMD(mouse)
+         actions = {
+            'Store': self.CTRL_S,
+            'Open': self.CTRL_O,
+            'CTRL-Z': self.CTRL_Z,
+            'Reset': self.CTRL_X,
+            'Random': lambda: self.RANDOM('1'),
+         }
+         if cmd in actions:
+            actions[cmd]()
+         elif not cmd:
+            self.CONTROL(mouse, (True, False, False))
+         return
+
+      self.side = -1
+      second_finger = touch.get_finger(self.device, 1)
+      if second_finger is not None:
+         second_mouse = self._touch_position(second_finger)
+         for button_position, target in ((second_mouse, mouse), (mouse, second_mouse)):
+            cmd = self.GET_CMD(button_position)
+            if cmd == 'CTRL-C':
+               self.CTRL_C(target)
+            elif cmd == 'CTRL-V':
+               self.CTRL_V(target)
+
+   def _touch_position(self, finger):
+      return [finger['x'] * self.size_x, finger['y'] * self.size_y]
+
+   def _start_face_drag(self, mouse):
+      side, center = self.GET_SIDE(mouse, (False, True, False))
+      if side < 0:
+         return False
+      self.side = side
+      self.center = self.PT2D(center)
+      self.mouse = [int(mouse[0]), int(mouse[1])]
+      return True
+
+   def _update_face_drag(self, mouse):
+      x, y = self.center
+      start_x, start_y = self.mouse[0] - x, self.mouse[1] - y
+      cross = start_x * (mouse[1] - y) - start_y * (mouse[0] - x)
+      self.sign = -1 if cross < 0 else 1
+      PRINT('cross=', cross, self.sign)
+
+   def _finish_face_drag(self):
+      if self.side >= 0 and self.sign != 0:
+         step = [self.side, self.sign]
+         self.ROTADE_SIDE(step, append=True)
+         self.side = -1
+         self.sign = 0
 
    def GET_CMD(self, mouse):
-      print('GET_CMD', mouse)
-      for key in self.Buttons.keys():
-         b = self.Buttons[key]
-         print(b)
-         if b[0][0] < mouse[0] and mouse[0] < b[1][0]:
-            if b[0][1] < mouse[1] and mouse[1] < b[1][1]:
-               print('button ',key,'pressed')
-               return key
+      x, y = mouse
+      for command, ((left, top), (right, bottom)) in self.Buttons.items():
+         if left < x < right and top < y < bottom:
+            return command
       return ''
-   
-   def MOUSE_CONTROL(self,event):
+
+   def _handle_key(self, event, mouse):
+      key = pygame.key.name(event.key)
+      pressed = event.type == KEYDOWN
+      if 'shift' in key:
+         self.shift = pressed
+      if 'ctrl' in key:
+         self.ctrl = pressed
+      if not pressed:
+         return
+
+      if self.ctrl:
+         actions = {
+            'x': self.CTRL_X,
+            'z': self.CTRL_Z,
+            'c': lambda: self.CTRL_C(mouse),
+            'v': lambda: self.CTRL_V(mouse),
+            's': self.CTRL_S,
+            'o': self.CTRL_O,
+         }
+         if key in actions:
+            actions[key]()
+
+      if key in '1234567890':
+         self.RANDOM(key)
+      elif key in 'kiolmj' and key in self.rotkey:
+         self.ROTADE_SIDE([self.rotkey[key], 1 if self.shift else -1], append=True)
+      elif key == 'f1' and not self.shift:
+         self.PLOT(key)
+
+   def MOUSE_CONTROL(self, event):
       mouse = pygame.mouse.get_pos()
       mouse_move = pygame.mouse.get_rel()
       button_pressed = pygame.mouse.get_pressed()
-      
-      if event.type == KEYDOWN: # Key pressed
-         taste = pygame.key.name(event.key)
-         sides='kiolmj'
-         if self.ctrl:
-            if taste == 'x':
-               self.CTRL_X()
-            elif taste == 'z':
-               self.CTRL_Z()
-            elif taste == 'c':
-               self.CTRL_C(mouse)
-            elif taste == 'v':
-               self.CTRL_V(mouse)
-            elif taste == 's':
-               self.CTRL_S()
-            elif taste == 'o':
-               self.CTRL_O()
-         if taste in '1234567890':
-            self.RANDOM(taste)
-         # rotate side with keyboard kiolmj
-         elif self.shift:
-            if taste in sides:
-               #side = sides.find(taste)
-               side = self.rotkey[taste]
-               PRINT('side--- ',side, taste, self.rotkey)
-               sign = 1
-               step = [side,sign]   
-               self.ROTADE_SIDE(step, True)
-         else:
-            if taste in sides and taste in self.rotkey.keys() :
-               side = self.rotkey[taste]
-               PRINT('side--- ',side, taste, self.rotkey)
-               sign = -1
-               step = [side,sign]   
-               self.ROTADE_SIDE(step, True)
-            elif taste =='f1':
-               self.PLOT(taste)
-            
-         if 'shift' in taste:  
-            self.shift = True
-         if 'ctrl' in taste:  
-            self.ctrl = True
-         PRINT('taste pressed',taste, self.shift,self.ctrl)
-         return
-      if event.type == KEYUP: # Key releasde
-         taste = pygame.key.name(event.key)
-         if 'shift' in taste:  
-            self.shift = False
-         if 'ctrl' in taste:  
-            self.ctrl = False
-         PRINT('taste release',taste, self.shift,self.ctrl)
-         return
-      
-      if event.type == 1025 and button_pressed[0] :
-         if self.CONTROL(mouse, button_pressed):
-            return
-      
-      if self.shift:
-         if button_pressed[1]:
-            self.ROT(mouse, mouse_move)
-            PRINT ('Wait, ROT')
-            self.PLOT()
-      elif event.type == MOUSEBUTTONDOWN and button_pressed[1]:
-         side, center = self.GET_SIDE(mouse,button_pressed)
-         if side > -1 : 
-            center2d = self.PLG2D([center])
-            PRINT('center=', center, center2d[0], mouse)
-            self.side = side
-            self.center = center2d[0] 
-            self.mouse = [mouse[0], mouse[1]]
-      elif event.type == MOUSEMOTION and button_pressed[1] and self.side >=0:
-         self.sign = 1
-         v0 = [self.mouse[0]-self.center[0], self.mouse[1]-self.center[1]]
-         v1 = [mouse[0]-self.center[0], mouse[1]-self.center[1]]
-         cross = v0[0]*v1[1] - v0[1]*v1[0]
-         if cross < 0 : self.sign = -1
-         PRINT('cross=', cross, self.sign, v0, v1)
-      elif event.type == MOUSEBUTTONUP and button_pressed[1]==False and self.side >=0:
-         if self.side > -1 and self.sign != 0:
-            step = [self.side,self.sign]
-            self.ROTADE_SIDE(step)
-            if len(self.steps)>0 and self.steps[-1][0] == step[0] and self.steps[-1][1] == -step[1]:
-               self.steps.pop()
-            else:
-               self.steps.append(step)
-            self.side = -1
-            self.sign = 0# reset side
-            self.PLOT()
-      elif event.type == MOUSEBUTTONDOWN and (button_pressed[0] or button_pressed[2]):
-         side, center = self.GET_SIDE(mouse,button_pressed)
+      left, middle, right = button_pressed
 
-   def GET_SIDE(self,mouse, button_pressed):
-      #PRINT ( mouse, mouse_move)
-      centers,plgs = self.rubik.GET_SIDE_PLGS()
-      i=-1
-      side = -1
-      center = None
-      for plg3d in plgs:
-         i += 1
-         if ( self.TO_PAINT(plg3d)):
-            pg2d = self.PLG2D(plg3d)
-            if self.IN_PLG(mouse,pg2d) : 
-               side = i
-               break
-      if side >= 0:
-         PRINT ('Wait, GET_SIDE', side)
-         center = centers[side]
-         if button_pressed[1]:
-            return side, center
-         sign = 1
-         if button_pressed[0]: sign = -1
-         step = [side,sign]   
-         self.ROTADE_SIDE(step)
-         if len(self.steps)>0 and self.steps[-1][0] == step[0] and self.steps[-1][1] == -step[1]:
-            self.steps.pop()
-         else:
-            self.steps.append(step)
-         PRINT ('len(steps)', len(self.steps))
-         self.PLOT()
-      return side, center
+      if event.type in (KEYDOWN, KEYUP):
+         self._handle_key(event, mouse)
+         return
+
+      if event.type == MOUSEBUTTONDOWN and left and self.CONTROL(mouse, button_pressed):
+         return
+
+      if self.shift:
+         if middle:
+            self.ROT(mouse, mouse_move)
+            self.PLOT()
+      elif event.type == MOUSEBUTTONDOWN and middle:
+         self._start_face_drag(mouse)
+      elif event.type == MOUSEMOTION and middle and self.side >= 0:
+         self._update_face_drag(mouse)
+      elif event.type == MOUSEBUTTONUP and not middle:
+         self._finish_face_drag()
+      elif event.type == MOUSEBUTTONDOWN and (left or right):
+         self.GET_SIDE(mouse, button_pressed)
+
+   def GET_SIDE(self, mouse, button_pressed):
+      centers, polygons = self.rubik.GET_SIDE_PLGS()
+      for side, polygon in enumerate(polygons):
+         if self.TO_PAINT(polygon) and self.IN_PLG(mouse, self.PLG2D(polygon)):
+            if not button_pressed[1]:
+               sign = -1 if button_pressed[0] else 1
+               self.ROTADE_SIDE([side, sign], append=True)
+            return side, centers[side]
+      return -1, None
 
    def TO_PAINT(self, plg):
       v1 = plg[1]-plg[0]
@@ -360,12 +289,8 @@ class Eventhandling():
          # PRINT ('-')
          return v3[2] <0
 
-   def PLG2D(self,plg3d):
-      pg2d = []
-      for pt in plg3d:
-         PT2D = self.PT2D(pt)
-         pg2d.append( PT2D ) 
-      return pg2d
+   def PLG2D(self, plg3d):
+      return [self.PT2D(point) for point in plg3d]
 
    def PT2D(self,pt3d):
       p3d = self.mat.dot(pt3d)
@@ -396,11 +321,7 @@ class Eventhandling():
       pygame.display.flip()
 
    def PLOT_PG(self, pg):
-      schwarz = pygame.Color(0,0,0)
-      i=0
-      for plgs in pg:
-         color = self.farben[i]
-         i +=1
+      for color, plgs in zip(self.farben, pg):
          for plg3d in plgs:
             if self.TO_PAINT(plg3d) :
                pg2d = self.PLG2D(plg3d)   
@@ -463,7 +384,7 @@ class Eventhandling():
          self.rubik.ROTATE_SIDE(step[0],step[1],da)
          self.PLOT()
       if append :
-         if len(self.steps)>0 and self.steps[-1][0] == step[0] and self.steps[-1][1] == -step[1]:
+         if self.steps and self.steps[-1] == [step[0], -step[1]]:
             self.steps.pop()
          else:
             self.steps.append(step)
@@ -629,12 +550,11 @@ class Eventhandling():
          self.PLOT()
          return True
 
-   def CTRL_Z(self):      
-      if len(self.steps)>0 :
-         step = self.steps.pop()
-         step[1] *= -1
-         self.ROTADE_SIDE(step)  
-   
+   def CTRL_Z(self):
+      if self.steps:
+         side, sign = self.steps.pop()
+         self.ROTADE_SIDE([side, -sign])
+
    def CTRL_X(self):      
       self.steps = []
       self.rubik.RESET()
@@ -657,23 +577,16 @@ class Eventhandling():
       PRINT('STRG_V self.strg_c', self.strg_c)
       pg=self.rubik.GET_PLGS()
       if len(ij) == len(self.strg_c):
-         for i in range(len(ij)):
-            PRINT( 'ij[i], self.strg_c[i],i',ij[i], self.strg_c[i],i)
-            if len(ij) == 2 or i == 0:
-               tmp = pg[ij[i][0]][ij[i][1]]
-               pg[ij[i][0]][ij[i][1]] = pg[self.strg_c[i][0]][self.strg_c[i][1]]
-               pg[self.strg_c[i][0]][self.strg_c[i][1]] = tmp
-            else:
-               if ij[i][2] == self.strg_c[i][2] :
-                  tmp = pg[ij[i][0]][ij[i][1]]
-                  pg[ij[i][0]][ij[i][1]] = pg[self.strg_c[i][0]][self.strg_c[i][1]]
-                  pg[self.strg_c[i][0]][self.strg_c[i][1]] = tmp
-               else:
-                  if i+1 < len(ij): i1=i+1
-                  else: i1=i-1
-                  tmp = pg[ij[i1][0]][ij[i1][1]]
-                  pg[ij[i1][0]][ij[i1][1]] = pg[self.strg_c[i][0]][self.strg_c[i][1]]
-                  pg[self.strg_c[i][0]][self.strg_c[i][1]] = tmp
+         for index, source in enumerate(self.strg_c):
+            target = ij[index]
+            if len(ij) > 2 and index > 0 and target[2] != source[2]:
+               adjacent = index + 1 if index + 1 < len(ij) else index - 1
+               target = ij[adjacent]
+            target_face, target_sticker = target[:2]
+            source_face, source_sticker = source[:2]
+            pg[target_face][target_sticker], pg[source_face][source_sticker] = (
+               pg[source_face][source_sticker], pg[target_face][target_sticker]
+            )
       self.strg_c=[]
       self.PLOT()
 
@@ -710,7 +623,6 @@ class Eventhandling():
    def PLAY_STEPS(self, x=0):
       PRINT ('PLAY_STEPS ',x)
       stp = int(x/self.grid_x -1)
-      angle = self.rubik.GET_ANGLE()
       if (len(self.store) > stp):
          for step in  self.store[stp]:
             self.ROTADE_SIDE(step)
